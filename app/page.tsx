@@ -9,6 +9,24 @@ const NOMBRE_VISTA: Record<Vista, string> = {
   login: "Inicio de sesión", registro: "Crear cuenta", visitante: "Disponibilidad", tablero: "Tablero", trabajadores: "Trabajadores",
 };
 
+// Página "padre" de cada vista: a dónde lleva Volver cuando no hay historial (login es la página inicial).
+const PADRE: Record<Vista, Vista | null> = {
+  login: null, registro: "login", visitante: "login", tablero: "login", trabajadores: "tablero",
+};
+
+/* Botón Volver reutilizable (mismo estilo en páginas y ventanas) */
+function BotonVolver({ texto, onClick, className = "" }: { texto: string; onClick: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex items-center gap-2 rounded-full border border-sky-700 bg-white px-4 py-2 text-sm font-medium text-sky-800 shadow-sm hover:bg-sky-50 ${className}`}
+    >
+      <span aria-hidden>←</span> {texto}
+    </button>
+  );
+}
+
 const clp = (n: number) => "$" + n.toLocaleString("es-CL");
 const input = "w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900";
 const boton = "rounded px-3 py-2 text-sm font-medium text-white disabled:opacity-50";
@@ -24,11 +42,19 @@ export default function Home() {
     setVista(nueva);
   }
 
-  // Retroceder a la página anterior (o al login si no hay historial)
+  // Destino de Volver: la página anterior del historial o, si no hay, la página padre
+  const destino: Vista | null = historial.at(-1) ?? (vista ? PADRE[vista] : null);
+  const saleDeSesion = destino === "login" && usuario !== null;
+
   function volver() {
-    const anterior = historial.at(-1);
-    setHistorial((h) => h.slice(0, -1));
-    setVista(anterior ?? "login");
+    if (historial.length > 0) {
+      setHistorial((h) => h.slice(0, -1));
+      setVista(historial.at(-1)!);
+    } else if (saleDeSesion) {
+      if (confirm("Volver al inicio de sesión cerrará tu sesión. ¿Continuar?")) salir();
+    } else {
+      setVista(destino ?? "login");
+    }
   }
 
   // Al iniciar o cerrar sesión se reinicia el historial (no se vuelve al login estando dentro)
@@ -73,13 +99,12 @@ export default function Home() {
         <p className="bg-amber-100 px-4 py-1 text-xs text-amber-900">Modo demo: datos guardados en este navegador (sin NEXT_PUBLIC_API_URL).</p>
       )}
       <main className="mx-auto max-w-6xl p-4">
-        {historial.length > 0 && (
-          <button
+        {destino && (
+          <BotonVolver
             onClick={volver}
-            className="mb-4 inline-flex items-center gap-2 rounded-full border border-sky-700 bg-white px-4 py-2 text-sm font-medium text-sky-800 shadow-sm hover:bg-sky-50"
-          >
-            <span aria-hidden>←</span> Volver a {NOMBRE_VISTA[historial.at(-1)!]}
-          </button>
+            className="mb-4"
+            texto={saleDeSesion ? "Volver al inicio de sesión (cerrar sesión)" : `Volver a ${NOMBRE_VISTA[destino]}`}
+          />
         )}
         {vista === "login" && (
           <Login
@@ -570,10 +595,8 @@ function Modal({ titulo, onCerrar, children }: { titulo: string; onCerrar: () =>
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/40 p-4" onClick={onCerrar}>
       <div className="w-full max-w-md rounded-lg bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-lg font-semibold">{titulo}</h3>
-          <button onClick={onCerrar} className="text-xl leading-none text-gray-500" aria-label="Cerrar">×</button>
-        </div>
+        <BotonVolver texto="Volver" onClick={onCerrar} className="mb-3" />
+        <h3 className="mb-3 text-lg font-semibold">{titulo}</h3>
         {children}
       </div>
     </div>
