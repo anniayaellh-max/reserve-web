@@ -5,6 +5,10 @@ import { api, MODO_DEMO, validarRegistro, type DatosCliente, type Espacio, type 
 
 type Vista = "login" | "registro" | "visitante" | "tablero" | "trabajadores";
 
+const NOMBRE_VISTA: Record<Vista, string> = {
+  login: "Inicio de sesión", registro: "Crear cuenta", visitante: "Disponibilidad", tablero: "Tablero", trabajadores: "Trabajadores",
+};
+
 const clp = (n: number) => "$" + n.toLocaleString("es-CL");
 const input = "w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900";
 const boton = "rounded px-3 py-2 text-sm font-medium text-white disabled:opacity-50";
@@ -12,6 +16,27 @@ const boton = "rounded px-3 py-2 text-sm font-medium text-white disabled:opacity
 export default function Home() {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [vista, setVista] = useState<Vista | null>(null);
+  const [historial, setHistorial] = useState<Vista[]>([]); // páginas anteriores, para el botón Volver
+
+  // Ir a otra página guardando la actual en el historial
+  function ir(nueva: Vista) {
+    if (vista && vista !== nueva) setHistorial((h) => [...h, vista]);
+    setVista(nueva);
+  }
+
+  // Retroceder a la página anterior (o al login si no hay historial)
+  function volver() {
+    const anterior = historial.at(-1);
+    setHistorial((h) => h.slice(0, -1));
+    setVista(anterior ?? "login");
+  }
+
+  // Al iniciar o cerrar sesión se reinicia el historial (no se vuelve al login estando dentro)
+  function entrarAlTablero(u: Usuario) {
+    setUsuario(u);
+    setHistorial([]);
+    setVista("tablero");
+  }
 
   useEffect(() => {
     api.me().then((u) => {
@@ -23,6 +48,7 @@ export default function Home() {
   async function salir() {
     await api.logout().catch(() => {});
     setUsuario(null);
+    setHistorial([]);
     setVista("login");
   }
 
@@ -34,9 +60,9 @@ export default function Home() {
         <h1 className="text-lg font-bold">True-Reserve</h1>
         {usuario && (
           <nav className="flex flex-wrap items-center gap-2 text-sm">
-            <button onClick={() => setVista("tablero")} className="rounded px-2 py-1 hover:bg-sky-700">Tablero</button>
+            <button onClick={() => ir("tablero")} className="rounded px-2 py-1 hover:bg-sky-700">Tablero</button>
             {usuario.rol === "Administrador" && (
-              <button onClick={() => setVista("trabajadores")} className="rounded px-2 py-1 hover:bg-sky-700">Trabajadores</button>
+              <button onClick={() => ir("trabajadores")} className="rounded px-2 py-1 hover:bg-sky-700">Trabajadores</button>
             )}
             <span className="opacity-80">{usuario.nombre} ({usuario.rol})</span>
             <button onClick={salir} className="rounded bg-sky-900 px-2 py-1">Salir</button>
@@ -47,20 +73,28 @@ export default function Home() {
         <p className="bg-amber-100 px-4 py-1 text-xs text-amber-900">Modo demo: datos guardados en este navegador (sin NEXT_PUBLIC_API_URL).</p>
       )}
       <main className="mx-auto max-w-6xl p-4">
+        {historial.length > 0 && (
+          <button
+            onClick={volver}
+            className="mb-4 inline-flex items-center gap-2 rounded-full border border-sky-700 bg-white px-4 py-2 text-sm font-medium text-sky-800 shadow-sm hover:bg-sky-50"
+          >
+            <span aria-hidden>←</span> Volver a {NOMBRE_VISTA[historial.at(-1)!]}
+          </button>
+        )}
         {vista === "login" && (
           <Login
-            onLogin={(u) => { setUsuario(u); setVista("tablero"); }}
-            onVisitante={() => setVista("visitante")}
-            onRegistro={() => setVista("registro")}
+            onLogin={entrarAlTablero}
+            onVisitante={() => ir("visitante")}
+            onRegistro={() => ir("registro")}
           />
         )}
         {vista === "registro" && (
           <Registro
-            onLogin={(u) => { setUsuario(u); setVista("tablero"); }}
-            onVolver={() => setVista("login")}
+            onLogin={entrarAlTablero}
+            onVolver={volver}
           />
         )}
-        {vista === "visitante" && <Visitante onVolver={() => setVista("login")} />}
+        {vista === "visitante" && <Visitante />}
         {vista === "tablero" && usuario && <Tablero esAdmin={usuario.rol === "Administrador"} />}
         {vista === "trabajadores" && usuario?.rol === "Administrador" && <Trabajadores yo={usuario} />}
       </main>
@@ -218,16 +252,13 @@ function Registro({ onLogin, onVolver }: { onLogin: (u: Usuario) => void; onVolv
 }
 
 /* ---------------- Vista pública ---------------- */
-function Visitante({ onVolver }: { onVolver: () => void }) {
+function Visitante() {
   const [espacios, setEspacios] = useState<Espacio[]>([]);
   const [error, setError] = useState("");
   useEffect(() => { api.espaciosPublicos().then(setEspacios).catch((e) => setError(e.message)); }, []);
   return (
     <>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-xl font-semibold">Disponibilidad</h2>
-        <button onClick={onVolver} className="text-sm text-sky-700 underline">Volver al login</button>
-      </div>
+      <h2 className="mb-4 text-xl font-semibold">Disponibilidad</h2>
       {error && <p className="text-red-600">{error}</p>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {espacios.map((e) => <Tarjeta key={e.id_espacio} e={e} />)}
