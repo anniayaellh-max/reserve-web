@@ -59,9 +59,22 @@ export interface NuevoRegistro {
   contrasena: string;
 }
 
+// Registro de Trabajador: se une a un negocio existente y queda Inactivo hasta que el Administrador lo active.
+export interface NuevoTrabajadorRegistro {
+  id_negocio: number;
+  nombre: string;
+  rut: string;
+  correo: string;
+  contrasena: string;
+}
+export interface NegocioPublico {
+  id_negocio: number;
+  nombre: string;
+}
+
 /** Validación compartida (la API vuelve a validar todo en el servidor). */
-export function validarRegistro(d: NuevoRegistro): string | null {
-  if (Object.values(d).some((v) => !v.trim())) return "Completa todos los campos";
+export function validarRegistro(d: NuevoRegistro | NuevoTrabajadorRegistro): string | null {
+  if (Object.values(d).some((v) => (typeof v === "string" ? !v.trim() : !v))) return "Completa todos los campos";
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.correo.trim())) return "El correo no es válido";
   if (d.contrasena.length < 8 || d.contrasena.length > 128) return "La contraseña debe tener entre 8 y 128 caracteres";
   return null;
@@ -91,6 +104,8 @@ async function http<T>(ruta: string, metodo = "GET", cuerpo?: unknown): Promise<
 const apiFlask = {
   login: (correo: string, contrasena: string) => http<Usuario>("/api/auth/login", "POST", { correo, contrasena }),
   registro: (d: NuevoRegistro) => http("/api/auth/registro", "POST", d),
+  negocios: () => http<NegocioPublico[]>("/api/auth/negocios"),
+  registroTrabajador: (d: NuevoTrabajadorRegistro) => http("/api/auth/registro-trabajador", "POST", d),
   logout: () => http("/api/auth/logout", "POST"),
   me: () => http<Usuario>("/api/auth/yo").catch(() => null),
   espacios: () => http<Espacio[]>("/api/espacios"),
@@ -198,6 +213,22 @@ const apiDemo = {
     bd.usuarios.push({
       id_usuario: siguienteId(bd.usuarios as never, "id_usuario"), nombre: d.nombre.trim(), rut: d.rut.trim(),
       correo, rol: "Administrador", estado: "Activo", contrasena: d.contrasena,
+    });
+    guardar(bd);
+  },
+  async negocios(): Promise<NegocioPublico[]> {
+    return [{ id_negocio: 1, nombre: "Negocio demo" }];
+  },
+  async registroTrabajador(d: NuevoTrabajadorRegistro) {
+    const falla = validarRegistro(d);
+    if (falla) throw new Error(falla);
+    const bd = leer();
+    const correo = d.correo.trim().toLowerCase();
+    if (bd.usuarios.some((x) => x.correo.toLowerCase() === correo || x.rut === d.rut.trim()))
+      throw new Error("No se pudo registrar con esos datos");
+    bd.usuarios.push({
+      id_usuario: siguienteId(bd.usuarios as never, "id_usuario"), nombre: d.nombre.trim(), rut: d.rut.trim(),
+      correo, rol: "Trabajador", estado: "Inactivo", contrasena: d.contrasena, // pendiente de aprobación
     });
     guardar(bd);
   },

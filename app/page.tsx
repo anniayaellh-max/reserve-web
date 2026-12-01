@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, MODO_DEMO, validarRegistro, type DatosCliente, type Espacio, type NuevoEspacio, type NuevoRegistro, type Usuario } from "@/lib/api";
+import { api, MODO_DEMO, validarRegistro, type DatosCliente, type Espacio, type NegocioPublico, type NuevoEspacio, type NuevoRegistro, type NuevoTrabajadorRegistro, type Usuario } from "@/lib/api";
 
 type Vista = "login" | "registro" | "visitante" | "tablero" | "trabajadores";
 
@@ -116,22 +116,39 @@ const REGISTRO_VACIO: NuevoRegistro = {
 };
 
 function Registro({ onLogin, onVolver }: { onLogin: (u: Usuario) => void; onVolver: () => void }) {
+  const [rol, setRol] = useState<Usuario["rol"]>("Administrador");
   const [f, setF] = useState(REGISTRO_VACIO);
+  const [idNegocio, setIdNegocio] = useState("");
+  const [negocios, setNegocios] = useState<NegocioPublico[]>([]);
   const [confirmar, setConfirmar] = useState("");
   const [error, setError] = useState("");
+  const [exito, setExito] = useState("");
   const [cargando, setCargando] = useState(false);
   const set = (k: keyof NuevoRegistro) => (ev: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: ev.target.value });
+  const esTrabajador = rol === "Trabajador";
+
+  useEffect(() => {
+    if (esTrabajador) api.negocios().then(setNegocios).catch((e) => setError(e.message));
+  }, [esTrabajador]);
 
   async function enviar(ev: React.FormEvent) {
     ev.preventDefault();
     setError("");
-    const falla = validarRegistro(f);
-    if (falla) return setError(falla);
+    const trabajador: NuevoTrabajadorRegistro = {
+      id_negocio: Number(idNegocio), nombre: f.nombre, rut: f.rut, correo: f.correo, contrasena: f.contrasena,
+    };
+    const falla = esTrabajador ? validarRegistro(trabajador) : validarRegistro(f);
+    if (falla) return setError(esTrabajador && !idNegocio ? "Elige el negocio al que perteneces" : falla);
     if (f.contrasena !== confirmar) return setError("Las contraseñas no coinciden");
     setCargando(true);
     try {
-      await api.registro(f);
-      onLogin(await api.login(f.correo, f.contrasena)); // entra directo después de registrarse
+      if (esTrabajador) {
+        await api.registroTrabajador(trabajador);
+        setExito("Cuenta creada. El administrador del negocio debe activarla antes de que puedas ingresar.");
+      } else {
+        await api.registro(f);
+        onLogin(await api.login(f.correo, f.contrasena)); // el Administrador entra directo
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -139,19 +156,51 @@ function Registro({ onLogin, onVolver }: { onLogin: (u: Usuario) => void; onVolv
     }
   }
 
+  if (exito)
+    return (
+      <div className="mx-auto mt-8 max-w-lg rounded-lg bg-white p-6 text-center shadow">
+        <p className="mb-4 text-green-700">{exito}</p>
+        <button onClick={onVolver} className={`${boton} bg-sky-700`}>Volver al inicio de sesión</button>
+      </div>
+    );
+
   return (
     <div className="mx-auto mt-8 max-w-lg rounded-lg bg-white p-6 shadow">
       <h2 className="mb-4 text-xl font-semibold">Crear cuenta</h2>
       <form onSubmit={enviar} className="space-y-4">
         <fieldset className="grid gap-2 sm:grid-cols-2">
-          <legend className="mb-1 text-sm font-medium text-gray-600">Datos del negocio</legend>
-          <input className={input} placeholder="Nombre del negocio" value={f.negocio_nombre} onChange={set("negocio_nombre")} />
-          <input className={input} placeholder="Rubro (ej: Cabañas)" value={f.rubro} onChange={set("rubro")} />
-          <input className={input} placeholder="Ubicación" value={f.ubicacion} onChange={set("ubicacion")} />
-          <input className={input} placeholder="Teléfono" value={f.telefono} onChange={set("telefono")} />
+          <legend className="mb-1 text-sm font-medium text-gray-600">Tipo de cuenta</legend>
+          {(["Administrador", "Trabajador"] as const).map((r) => (
+            <label key={r} className={`cursor-pointer rounded border-2 p-3 text-sm ${rol === r ? "border-sky-600 bg-sky-50" : "border-gray-200"}`}>
+              <input type="radio" name="rol" className="mr-2" checked={rol === r} onChange={() => { setRol(r); setError(""); }} />
+              <b>{r}</b>
+              <span className="block text-xs text-gray-500">
+                {r === "Administrador" ? "Registro mi negocio y lo administro" : "Me uno a un negocio existente (requiere aprobación)"}
+              </span>
+            </label>
+          ))}
         </fieldset>
+
+        {esTrabajador ? (
+          <fieldset>
+            <legend className="mb-1 text-sm font-medium text-gray-600">Negocio</legend>
+            <select className={input} value={idNegocio} onChange={(e) => setIdNegocio(e.target.value)}>
+              <option value="">Elige tu negocio…</option>
+              {negocios.map((n) => <option key={n.id_negocio} value={n.id_negocio}>{n.nombre}</option>)}
+            </select>
+          </fieldset>
+        ) : (
+          <fieldset className="grid gap-2 sm:grid-cols-2">
+            <legend className="mb-1 text-sm font-medium text-gray-600">Datos del negocio</legend>
+            <input className={input} placeholder="Nombre del negocio" value={f.negocio_nombre} onChange={set("negocio_nombre")} />
+            <input className={input} placeholder="Rubro (ej: Cabañas)" value={f.rubro} onChange={set("rubro")} />
+            <input className={input} placeholder="Ubicación" value={f.ubicacion} onChange={set("ubicacion")} />
+            <input className={input} placeholder="Teléfono" value={f.telefono} onChange={set("telefono")} />
+          </fieldset>
+        )}
+
         <fieldset className="grid gap-2 sm:grid-cols-2">
-          <legend className="mb-1 text-sm font-medium text-gray-600">Tus datos (serás Administrador)</legend>
+          <legend className="mb-1 text-sm font-medium text-gray-600">Tus datos</legend>
           <input className={input} placeholder="Nombre completo" value={f.nombre} onChange={set("nombre")} />
           <input className={input} placeholder="RUT" value={f.rut} onChange={set("rut")} />
           <input className={`${input} sm:col-span-2`} type="email" placeholder="Correo" value={f.correo} onChange={set("correo")} />
@@ -159,7 +208,9 @@ function Registro({ onLogin, onVolver }: { onLogin: (u: Usuario) => void; onVolv
           <input className={input} type="password" placeholder="Repetir contraseña" value={confirmar} onChange={(e) => setConfirmar(e.target.value)} />
         </fieldset>
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <button disabled={cargando} className={`${boton} w-full bg-green-600`}>{cargando ? "Creando cuenta…" : "Crear cuenta"}</button>
+        <button disabled={cargando} className={`${boton} w-full bg-green-600`}>
+          {cargando ? "Creando cuenta…" : `Crear cuenta de ${rol}`}
+        </button>
       </form>
       <button onClick={onVolver} className="mt-3 w-full text-sm text-sky-700 underline">Ya tengo cuenta, iniciar sesión</button>
     </div>
