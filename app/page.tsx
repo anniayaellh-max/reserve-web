@@ -54,7 +54,7 @@ export default function Home() {
           />
         )}
         {vista === "visitante" && <Visitante onVolver={() => setVista("login")} />}
-        {vista === "tablero" && usuario && <Tablero />}
+        {vista === "tablero" && usuario && <Tablero esAdmin={usuario.rol === "Administrador"} />}
         {vista === "trabajadores" && usuario?.rol === "Administrador" && <Trabajadores yo={usuario} />}
       </main>
     </div>
@@ -150,7 +150,7 @@ function Tarjeta({ e, children, onClick }: { e: Espacio; children?: React.ReactN
 }
 
 /* ---------------- Tablero (HU-02 a HU-06) ---------------- */
-function Tablero() {
+function Tablero({ esAdmin }: { esAdmin: boolean }) {
   const [espacios, setEspacios] = useState<Espacio[]>([]);
   const [error, setError] = useState("");
   const [checkinDe, setCheckinDe] = useState<Espacio | null>(null);
@@ -201,12 +201,12 @@ function Tablero() {
               ) : (
                 <button onClick={() => accion(() => api.checkout(e.id_espacio))} className={`${boton} flex-1 bg-red-600`}>Check-out</button>
               )}
-              <button
+              {esAdmin && (<button
                 onClick={() => confirm(`¿Eliminar ${e.nombre_codigo}?`) && accion(() => api.eliminarEspacio(e.id_espacio))}
                 className="rounded border border-gray-400 px-3 py-2 text-sm"
               >
                 Eliminar
-              </button>
+              </button>)}
             </div>
           </Tarjeta>
         ))}

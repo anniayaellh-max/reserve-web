@@ -194,7 +194,7 @@ const apiDemo = {
   },
   async eliminarEspacio(id: number) {
     const bd = leer();
-    sesion(bd);
+    sesion(bd, true);
     const e = bd.espacios.find((x) => x.id_espacio === id);
     if (!e) throw new Error("Espacio no encontrado");
     if (e.estado_disponibilidad === "Ocupado") throw new Error("Haz check-out antes de eliminar el espacio");
