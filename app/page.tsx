@@ -134,12 +134,12 @@ function Login({ onLogin, onVisitante, onRegistro }: { onLogin: (u: Usuario) => 
   const [error, setError] = useState("");
   const [cargando, setCargando] = useState(false);
 
-  async function entrar(c = correo, k = clave) {
+  async function entrar() {
     setError("");
-    if (!c.trim() || !k) return setError("Ingresa correo y contraseña");
+    if (!correo.trim() || !clave) return setError("Ingresa correo y contraseña");
     setCargando(true);
     try {
-      onLogin(await api.login(c, k));
+      onLogin(await api.login(correo, clave));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -157,12 +157,8 @@ function Login({ onLogin, onVisitante, onRegistro }: { onLogin: (u: Usuario) => 
         <button disabled={cargando} className={`${boton} w-full bg-sky-700`}>{cargando ? "Ingresando…" : "Ingresar"}</button>
       </form>
       <div className="mt-5 border-t pt-4 text-sm">
-        <p className="mb-2 text-gray-500">Acceso rápido (demo):</p>
-        <div className="flex gap-2">
-          <button onClick={() => entrar("admin@truereserve.cl", "admin123")} className={`${boton} flex-1 bg-gray-700`}>Administrador</button>
-          <button onClick={() => entrar("trabajador@truereserve.cl", "trabajo123")} className={`${boton} flex-1 bg-gray-500`}>Trabajador</button>
-          <button onClick={onVisitante} className={`${boton} flex-1 bg-teal-600`} title="Ver disponibilidad sin iniciar sesión">Visitante</button>
-        </div>
+        {/* Sin accesos directos con credenciales fijas: para entrar como Administrador o Trabajador hay que tener cuenta registrada */}
+        <button onClick={onVisitante} className={`${boton} w-full bg-teal-600`} title="Ver disponibilidad sin iniciar sesión">Entrar como visitante</button>
         <button onClick={onRegistro} className="mt-3 w-full text-sky-700 underline">¿No tienes cuenta? Regístrate</button>
       </div>
     </div>
