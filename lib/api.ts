@@ -70,9 +70,9 @@ async function http<T>(ruta: string, metodo = "GET", cuerpo?: unknown): Promise<
 }
 
 const apiFlask = {
-  login: (correo: string, contrasena: string) => http<Usuario>("/api/login", "POST", { correo, contrasena }),
-  logout: () => http("/api/logout", "POST"),
-  me: () => http<Usuario>("/api/me").catch(() => null),
+  login: (correo: string, contrasena: string) => http<Usuario>("/api/auth/login", "POST", { correo, contrasena }),
+  logout: () => http("/api/auth/logout", "POST"),
+  me: () => http<Usuario>("/api/auth/yo").catch(() => null),
   espacios: () => http<Espacio[]>("/api/espacios"),
   espaciosPublicos: () => http<Espacio[]>("/api/publico/espacios"),
   crearEspacio: (e: NuevoEspacio) => http("/api/espacios", "POST", e),
@@ -248,7 +248,7 @@ const apiDemo = {
     const bd = leer();
     sesion(bd, true);
     if (!u.nombre.trim() || !u.rut.trim() || !u.correo.includes("@")) throw new Error("Completa nombre, RUT, correo y rol válidos");
-    if (u.contrasena.length < 6) throw new Error("La contraseña debe tener al menos 6 caracteres");
+    if (u.contrasena.length < 8) throw new Error("La contraseña debe tener entre 8 y 128 caracteres");
     if (bd.usuarios.some((x) => x.correo.toLowerCase() === u.correo.toLowerCase() || x.rut === u.rut)) throw new Error("Ya existe un usuario con ese correo o RUT");
     bd.usuarios.push({ ...u, correo: u.correo.toLowerCase(), id_usuario: siguienteId(bd.usuarios as never, "id_usuario"), estado: "Activo" });
     guardar(bd);

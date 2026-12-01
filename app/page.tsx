@@ -373,7 +373,7 @@ function Trabajadores({ yo }: { yo: Usuario }) {
           <option>Trabajador</option>
           <option>Administrador</option>
         </select>
-        <input className={input} type="password" placeholder="Contraseña inicial (mín. 6)" value={f.contrasena} onChange={set("contrasena")} />
+        <input className={input} type="password" placeholder="Contraseña inicial (mín. 8)" value={f.contrasena} onChange={set("contrasena")} />
         <button className={`${boton} bg-green-600`}>Crear</button>
       </form>
       <div className="overflow-x-auto rounded-lg bg-white shadow">
