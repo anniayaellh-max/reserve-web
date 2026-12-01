@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, MODO_DEMO, type DatosCliente, type Espacio, type NuevoEspacio, type Usuario } from "@/lib/api";
+import { api, MODO_DEMO, validarRegistro, type DatosCliente, type Espacio, type NuevoEspacio, type NuevoRegistro, type Usuario } from "@/lib/api";
 
-type Vista = "login" | "visitante" | "tablero" | "trabajadores";
+type Vista = "login" | "registro" | "visitante" | "tablero" | "trabajadores";
 
 const clp = (n: number) => "$" + n.toLocaleString("es-CL");
 const input = "w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900";
@@ -51,6 +51,13 @@ export default function Home() {
           <Login
             onLogin={(u) => { setUsuario(u); setVista("tablero"); }}
             onVisitante={() => setVista("visitante")}
+            onRegistro={() => setVista("registro")}
+          />
+        )}
+        {vista === "registro" && (
+          <Registro
+            onLogin={(u) => { setUsuario(u); setVista("tablero"); }}
+            onVolver={() => setVista("login")}
           />
         )}
         {vista === "visitante" && <Visitante onVolver={() => setVista("login")} />}
@@ -62,7 +69,7 @@ export default function Home() {
 }
 
 /* ---------------- HU-01 Login ---------------- */
-function Login({ onLogin, onVisitante }: { onLogin: (u: Usuario) => void; onVisitante: () => void }) {
+function Login({ onLogin, onVisitante, onRegistro }: { onLogin: (u: Usuario) => void; onVisitante: () => void; onRegistro: () => void }) {
   const [correo, setCorreo] = useState("");
   const [clave, setClave] = useState("");
   const [error, setError] = useState("");
@@ -96,8 +103,65 @@ function Login({ onLogin, onVisitante }: { onLogin: (u: Usuario) => void; onVisi
           <button onClick={() => entrar("admin@truereserve.cl", "admin123")} className={`${boton} flex-1 bg-gray-700`}>Administrador</button>
           <button onClick={() => entrar("trabajador@truereserve.cl", "trabajo123")} className={`${boton} flex-1 bg-gray-500`}>Trabajador</button>
         </div>
-        <button onClick={onVisitante} className="mt-3 w-full text-sky-700 underline">Ver disponibilidad como visitante</button>
+        <button onClick={onRegistro} className="mt-3 w-full text-sky-700 underline">¿No tienes cuenta? Regístrate</button>
+        <button onClick={onVisitante} className="mt-1 w-full text-sky-700 underline">Ver disponibilidad como visitante</button>
       </div>
+    </div>
+  );
+}
+
+/* ---------------- Registro de cuenta (negocio + Administrador) ---------------- */
+const REGISTRO_VACIO: NuevoRegistro = {
+  negocio_nombre: "", rubro: "", ubicacion: "", telefono: "", nombre: "", rut: "", correo: "", contrasena: "",
+};
+
+function Registro({ onLogin, onVolver }: { onLogin: (u: Usuario) => void; onVolver: () => void }) {
+  const [f, setF] = useState(REGISTRO_VACIO);
+  const [confirmar, setConfirmar] = useState("");
+  const [error, setError] = useState("");
+  const [cargando, setCargando] = useState(false);
+  const set = (k: keyof NuevoRegistro) => (ev: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: ev.target.value });
+
+  async function enviar(ev: React.FormEvent) {
+    ev.preventDefault();
+    setError("");
+    const falla = validarRegistro(f);
+    if (falla) return setError(falla);
+    if (f.contrasena !== confirmar) return setError("Las contraseñas no coinciden");
+    setCargando(true);
+    try {
+      await api.registro(f);
+      onLogin(await api.login(f.correo, f.contrasena)); // entra directo después de registrarse
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto mt-8 max-w-lg rounded-lg bg-white p-6 shadow">
+      <h2 className="mb-4 text-xl font-semibold">Crear cuenta</h2>
+      <form onSubmit={enviar} className="space-y-4">
+        <fieldset className="grid gap-2 sm:grid-cols-2">
+          <legend className="mb-1 text-sm font-medium text-gray-600">Datos del negocio</legend>
+          <input className={input} placeholder="Nombre del negocio" value={f.negocio_nombre} onChange={set("negocio_nombre")} />
+          <input className={input} placeholder="Rubro (ej: Cabañas)" value={f.rubro} onChange={set("rubro")} />
+          <input className={input} placeholder="Ubicación" value={f.ubicacion} onChange={set("ubicacion")} />
+          <input className={input} placeholder="Teléfono" value={f.telefono} onChange={set("telefono")} />
+        </fieldset>
+        <fieldset className="grid gap-2 sm:grid-cols-2">
+          <legend className="mb-1 text-sm font-medium text-gray-600">Tus datos (serás Administrador)</legend>
+          <input className={input} placeholder="Nombre completo" value={f.nombre} onChange={set("nombre")} />
+          <input className={input} placeholder="RUT" value={f.rut} onChange={set("rut")} />
+          <input className={`${input} sm:col-span-2`} type="email" placeholder="Correo" value={f.correo} onChange={set("correo")} />
+          <input className={input} type="password" placeholder="Contraseña (mín. 8)" value={f.contrasena} onChange={set("contrasena")} />
+          <input className={input} type="password" placeholder="Repetir contraseña" value={confirmar} onChange={(e) => setConfirmar(e.target.value)} />
+        </fieldset>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <button disabled={cargando} className={`${boton} w-full bg-green-600`}>{cargando ? "Creando cuenta…" : "Crear cuenta"}</button>
+      </form>
+      <button onClick={onVolver} className="mt-3 w-full text-sm text-sky-700 underline">Ya tengo cuenta, iniciar sesión</button>
     </div>
   );
 }

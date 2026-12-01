@@ -47,6 +47,25 @@ export interface DatosCliente {
 
 export type NuevoEspacio = Omit<Espacio, "id_espacio" | "estado_disponibilidad" | "reserva">;
 export type NuevoUsuario = Pick<Usuario, "nombre" | "rut" | "correo" | "rol"> & { contrasena: string };
+// Registro público: crea el negocio y su cuenta Administrador.
+export interface NuevoRegistro {
+  negocio_nombre: string;
+  rubro: string;
+  ubicacion: string;
+  telefono: string;
+  nombre: string;
+  rut: string;
+  correo: string;
+  contrasena: string;
+}
+
+/** Validación compartida (la API vuelve a validar todo en el servidor). */
+export function validarRegistro(d: NuevoRegistro): string | null {
+  if (Object.values(d).some((v) => !v.trim())) return "Completa todos los campos";
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.correo.trim())) return "El correo no es válido";
+  if (d.contrasena.length < 8 || d.contrasena.length > 128) return "La contraseña debe tener entre 8 y 128 caracteres";
+  return null;
+}
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 export const MODO_DEMO = !API_URL;
@@ -71,6 +90,7 @@ async function http<T>(ruta: string, metodo = "GET", cuerpo?: unknown): Promise<
 
 const apiFlask = {
   login: (correo: string, contrasena: string) => http<Usuario>("/api/auth/login", "POST", { correo, contrasena }),
+  registro: (d: NuevoRegistro) => http("/api/auth/registro", "POST", d),
   logout: () => http("/api/auth/logout", "POST"),
   me: () => http<Usuario>("/api/auth/yo").catch(() => null),
   espacios: () => http<Espacio[]>("/api/espacios"),
@@ -166,6 +186,20 @@ const apiDemo = {
     bd.sesion = u.id_usuario;
     guardar(bd);
     return sinClave(u);
+  },
+  // En modo demo hay un solo negocio: el registro crea un Administrador en él.
+  async registro(d: NuevoRegistro) {
+    const falla = validarRegistro(d);
+    if (falla) throw new Error(falla);
+    const bd = leer();
+    const correo = d.correo.trim().toLowerCase();
+    if (bd.usuarios.some((x) => x.correo.toLowerCase() === correo || x.rut === d.rut.trim()))
+      throw new Error("No se pudo registrar con esos datos");
+    bd.usuarios.push({
+      id_usuario: siguienteId(bd.usuarios as never, "id_usuario"), nombre: d.nombre.trim(), rut: d.rut.trim(),
+      correo, rol: "Administrador", estado: "Activo", contrasena: d.contrasena,
+    });
+    guardar(bd);
   },
   async logout() {
     const bd = leer();
