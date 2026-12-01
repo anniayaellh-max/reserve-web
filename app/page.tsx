@@ -1,883 +1,435 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { api, MODO_DEMO, type DatosCliente, type Espacio, type NuevoEspacio, type Usuario } from "@/lib/api";
 
-interface Espacio {
-  id_espacio?: number;
-  id?: number;
-  id_negocio?: number;
-  nombre_codigo: string;
-  tipo?: string;
-  capacidad: number;
-  precio_referencia?: number;
-  estado_disponibilidad?: string;
-}
+type Vista = "login" | "visitante" | "tablero" | "trabajadores";
 
-interface Reserva {
-  id_reserva: number;
-  id_espacio: number;
-  espacio_codigo?: string;
-  id_usuario: number;
-  atendido_por?: string;
-  nombre_cliente: string;
-  telefono_cliente: string;
-  cantidad_personas: number;
-  fecha_estado_checkin: string;
-  fecha_estado_checkout: string;
-  estado_reserva: string;
-}
-
-interface UsuarioSesion {
-  id_usuario: number;
-  id_negocio: number;
-  nombre: string;
-  rut: string;
-  correo: string;
-  rol: string;
-  estado: string;
-}
-
-type ModoVista = "entrada" | "visitante" | "tablero";
-
-const API_URL = "http://127.0.0.1:5000";
+const clp = (n: number) => "$" + n.toLocaleString("es-CL");
+const input = "w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900";
+const boton = "rounded px-3 py-2 text-sm font-medium text-white disabled:opacity-50";
 
 export default function Home() {
-  const [modoVista, setModoVista] = useState<ModoVista>("entrada");
-  const [pestanaAuth, setPestanaAuth] = useState<"login" | "registro">("login");
+  const [usuario, setUsuario] = useState<Usuario | null>(null);
+  const [vista, setVista] = useState<Vista | null>(null);
 
-  const [espacios, setEspacios] = useState<Espacio[]>([]);
-  const [reservas, setReservas] = useState<Reserva[]>([]);
-  const [cargando, setCargando] = useState(false);
+  useEffect(() => {
+    api.me().then((u) => {
+      setUsuario(u);
+      setVista(u ? "tablero" : "login");
+    });
+  }, []);
+
+  async function salir() {
+    await api.logout().catch(() => {});
+    setUsuario(null);
+    setVista("login");
+  }
+
+  if (!vista) return <p className="p-8 text-gray-500">Cargando…</p>;
+
+  return (
+    <div className="min-h-screen bg-gray-50 text-gray-900">
+      <header className="flex flex-wrap items-center justify-between gap-2 bg-sky-800 px-4 py-3 text-white">
+        <h1 className="text-lg font-bold">True-Reserve</h1>
+        {usuario && (
+          <nav className="flex flex-wrap items-center gap-2 text-sm">
+            <button onClick={() => setVista("tablero")} className="rounded px-2 py-1 hover:bg-sky-700">Tablero</button>
+            {usuario.rol === "Administrador" && (
+              <button onClick={() => setVista("trabajadores")} className="rounded px-2 py-1 hover:bg-sky-700">Trabajadores</button>
+            )}
+            <span className="opacity-80">{usuario.nombre} ({usuario.rol})</span>
+            <button onClick={salir} className="rounded bg-sky-900 px-2 py-1">Salir</button>
+          </nav>
+        )}
+      </header>
+      {MODO_DEMO && (
+        <p className="bg-amber-100 px-4 py-1 text-xs text-amber-900">Modo demo: datos guardados en este navegador (sin NEXT_PUBLIC_API_URL).</p>
+      )}
+      <main className="mx-auto max-w-6xl p-4">
+        {vista === "login" && (
+          <Login
+            onLogin={(u) => { setUsuario(u); setVista("tablero"); }}
+            onVisitante={() => setVista("visitante")}
+          />
+        )}
+        {vista === "visitante" && <Visitante onVolver={() => setVista("login")} />}
+        {vista === "tablero" && usuario && <Tablero />}
+        {vista === "trabajadores" && usuario?.rol === "Administrador" && <Trabajadores yo={usuario} />}
+      </main>
+    </div>
+  );
+}
+
+/* ---------------- HU-01 Login ---------------- */
+function Login({ onLogin, onVisitante }: { onLogin: (u: Usuario) => void; onVisitante: () => void }) {
+  const [correo, setCorreo] = useState("");
+  const [clave, setClave] = useState("");
   const [error, setError] = useState("");
-  const [mensajeOk, setMensajeOk] = useState("");
-  const [enviandoReserva, setEnviandoReserva] = useState(false);
-  const [enviandoEspacio, setEnviandoEspacio] = useState(false);
+  const [cargando, setCargando] = useState(false);
 
-  const [usuario, setUsuario] = useState<UsuarioSesion | null>(null);
-  const [correoLogin, setCorreoLogin] = useState("");
-  const [contrasenaLogin, setContrasenaLogin] = useState("");
-  const [enviandoLogin, setEnviandoLogin] = useState(false);
-
-  const [nombreRegistro, setNombreRegistro] = useState("");
-  const [rolRegistro, setRolRegistro] = useState<"Administrador" | "Trabajador">("Trabajador");
-  const [correoRegistro, setCorreoRegistro] = useState("");
-  const [contrasenaRegistro, setContrasenaRegistro] = useState("");
-
-  const [idEspacio, setIdEspacio] = useState("");
-  const [idUsuario, setIdUsuario] = useState("1");
-  const [nombreCliente, setNombreCliente] = useState("");
-  const [telefonoCliente, setTelefonoCliente] = useState("");
-  const [cantidadPersonas, setCantidadPersonas] = useState("2");
-  const [checkin, setCheckin] = useState("");
-  const [checkout, setCheckout] = useState("");
-
-  const [idNegocio, setIdNegocio] = useState("1");
-  const [nombreCodigo, setNombreCodigo] = useState("");
-  const [tipoEspacio, setTipoEspacio] = useState("cabana");
-  const [capacidadEspacio, setCapacidadEspacio] = useState("4");
-  const [precioRef, setPrecioRef] = useState("50000");
-
-  const obtenerIdEspacio = (espacio: Espacio) => espacio.id_espacio ?? espacio.id ?? 0;
-
-  const cargarTodo = async () => {
-    if (!usuario) {
-      setEspacios([]);
-      setReservas([]);
-      return;
-    }
-
+  async function entrar(c = correo, k = clave) {
+    setError("");
+    if (!c.trim() || !k) return setError("Ingresa correo y contraseña");
+    setCargando(true);
     try {
-      setCargando(true);
-      setError("");
-
-      const [resEspacios, resReservas] = await Promise.all([
-        fetch(`${API_URL}/espacios`),
-        fetch(`${API_URL}/reservas`),
-      ]);
-
-      if (!resEspacios.ok) throw new Error("No se pudieron obtener los espacios.");
-      if (!resReservas.ok) throw new Error("No se pudieron obtener las reservas.");
-
-      const dataEspacios: Espacio[] = await resEspacios.json();
-      const dataReservas: Reserva[] = await resReservas.json();
-
-      setEspacios(dataEspacios);
-      setReservas(dataReservas);
-
-      if (dataEspacios.length > 0 && !idEspacio) {
-        setIdEspacio(String(obtenerIdEspacio(dataEspacios[0])));
-      }
-    } catch {
-      setError("No se pudo conectar con el servidor en este momento.");
+      onLogin(await api.login(c, k));
+    } catch (e) {
+      setError((e as Error).message);
     } finally {
       setCargando(false);
     }
-  };
-
-  const iniciarSesion = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setMensajeOk("");
-
-    try {
-      setEnviandoLogin(true);
-      const res = await fetch(`${API_URL}/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          correo: correoLogin.trim(),
-          contrasena: contrasenaLogin,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Credenciales invalidas");
-      }
-
-      const u: UsuarioSesion = data.usuario;
-      setUsuario(u);
-      setIdUsuario(String(u.id_usuario));
-      if (u.id_negocio) {
-        setIdNegocio(String(u.id_negocio));
-      }
-      setContrasenaLogin("");
-      setModoVista("tablero");
-      setMensajeOk(`Sesión iniciada como ${u.nombre} (${u.rol}).`);
-
-      const [resEspacios, resReservas] = await Promise.all([
-        fetch(`${API_URL}/espacios`),
-        fetch(`${API_URL}/reservas`),
-      ]);
-      if (resEspacios.ok) {
-        const dataEspacios: Espacio[] = await resEspacios.json();
-        setEspacios(dataEspacios);
-        if (dataEspacios.length > 0) {
-          setIdEspacio(String(obtenerIdEspacio(dataEspacios[0])));
-        }
-      }
-      if (resReservas.ok) {
-        const dataReservas: Reserva[] = await resReservas.json();
-        setReservas(dataReservas);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Credenciales invalidas");
-    } finally {
-      setEnviandoLogin(false);
-    }
-  };
-
-  const manejarRegistro = async (e: React.FormEvent) => {
-  e.preventDefault();
-  setError("");
-  setMensajeOk("");
-
-  const correoLimpio = correoRegistro.trim();
-
-  try {
-    const res = await fetch(`${API_URL}/registro`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        nombre: nombreRegistro.trim(),
-        rol: rolRegistro,
-        correo: correoLimpio,
-        contrasena: contrasenaRegistro,
-      }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || "No se pudo registrar la cuenta");
-    }
-
-    setMensajeOk("Cuenta creada correctamente. Ahora puedes iniciar sesión.");
-    setNombreRegistro("");
-    setCorreoRegistro("");
-    setContrasenaRegistro("");
-    setPestanaAuth("login");
-    setCorreoLogin(correoLimpio);
-  } catch (err) {
-    setError(err instanceof Error ? err.message : "Error al registrar la cuenta");
-  }
-};
-
-  const cerrarSesion = () => {
-    setUsuario(null);
-    setEspacios([]);
-    setReservas([]);
-    setCorreoLogin("");
-    setContrasenaLogin("");
-    setModoVista("entrada");
-    setPestanaAuth("login");
-    setMensajeOk("Sesión cerrada.");
-  };
-
-  const crearEspacio = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setMensajeOk("");
-
-    try {
-      setEnviandoEspacio(true);
-      const res = await fetch(`${API_URL}/espacios`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id_negocio: Number(idNegocio),
-          nombre_codigo: nombreCodigo.trim(),
-          tipo: tipoEspacio,
-          capacidad: Number(capacidadEspacio),
-          precio_referencia: Number(precioRef),
-          estado_disponibilidad: "disponible",
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "No se pudo crear el espacio");
-      }
-
-      setMensajeOk(`Espacio ${nombreCodigo.trim()} creado.`);
-      setNombreCodigo("");
-      await cargarTodo();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al crear espacio");
-    } finally {
-      setEnviandoEspacio(false);
-    }
-  };
-
-  const alternarDisponibilidad = async (espacio: Espacio) => {
-    const idReal = obtenerIdEspacio(espacio);
-    if (!idReal) return;
-
-    const actual = (espacio.estado_disponibilidad || "disponible").toLowerCase();
-    const nuevoEstado = actual === "disponible" ? "ocupado" : "disponible";
-
-    setError("");
-    setMensajeOk("");
-
-    try {
-      const res = await fetch(`${API_URL}/espacios/${idReal}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ estado_disponibilidad: nuevoEstado }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "No se pudo actualizar el estado");
-      }
-
-      setMensajeOk(`${espacio.nombre_codigo} ahora está ${nuevoEstado}.`);
-      await cargarTodo();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al cambiar disponibilidad");
-    }
-  };
-
-  const crearReserva = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setMensajeOk("");
-
-    try {
-      setEnviandoReserva(true);
-      const res = await fetch(`${API_URL}/reservas`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id_espacio: Number(idEspacio),
-          id_usuario: Number(idUsuario),
-          nombre_cliente: nombreCliente.trim(),
-          telefono_cliente: telefonoCliente.trim(),
-          cantidad_personas: Number(cantidadPersonas),
-          fecha_estado_checkin: checkin,
-          fecha_estado_checkout: checkout,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "No se pudo crear la reserva");
-      }
-
-      setMensajeOk(`Reserva creada para ${nombreCliente.trim()}.`);
-      setNombreCliente("");
-      setTelefonoCliente("");
-      setCheckin("");
-      setCheckout("");
-
-      await cargarTodo();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al guardar la reserva");
-    } finally {
-      setEnviandoReserva(false);
-    }
-  };
-
-  if (modoVista === "entrada" && !usuario) {
-    return (
-      <main className="grid min-h-screen text-slate-900 lg:grid-cols-2">
-        <section className="flex flex-col justify-between bg-[#0f4c81] p-8 text-white sm:p-12">
-          <div className="text-xl font-bold tracking-tight">True-Reserve</div>
-
-          <div className="my-auto max-w-md space-y-4 py-10">
-            <h1 className="text-3xl font-bold leading-tight sm:text-4xl">
-              Tus cabañas y paseos, sin libretas ni chats.
-            </h1>
-            <p className="text-sm text-sky-100 sm:text-base">
-              Revisa en segundos qué está disponible, registra a tus clientes y libera espacios con
-              un toque.
-            </p>
-          </div>
-
-          <p className="text-xs text-sky-200">Hecho para negocios turísticos de la costa.</p>
-        </section>
-
-        <section className="flex items-center justify-center bg-slate-50 p-6 text-slate-900 sm:p-10">
-          <div className="w-full max-w-md space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-            {error && (
-              <div className="rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-700">
-                {error}
-              </div>
-            )}
-
-            {mensajeOk && (
-              <div className="rounded-md border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-700">
-                {mensajeOk}
-              </div>
-            )}
-
-            {pestanaAuth === "login" ? (
-              <form onSubmit={iniciarSesion} className="space-y-4">
-                <h2 className="text-2xl font-bold text-slate-900">Iniciar sesión</h2>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Correo</label>
-                  <input
-                    type="email"
-                    value={correoLogin}
-                    onChange={(e) => setCorreoLogin(e.target.value)}
-                    placeholder="correo@ejemplo.cl"
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Contraseña
-                  </label>
-                  <input
-                    type="password"
-                    value={contrasenaLogin}
-                    onChange={(e) => setContrasenaLogin(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                    required
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={enviandoLogin}
-                  className="w-full rounded-md bg-[#0f4c81] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#0c3d68] disabled:opacity-50"
-                >
-                  {enviandoLogin ? "Ingresando..." : "Ingresar"}
-                </button>
-
-                <div className="text-center text-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError("");
-                      setPestanaAuth("registro");
-                    }}
-                    className="font-medium text-[#0f4c81] hover:underline"
-                  >
-                    ¿No tienes cuenta? Regístrate
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={manejarRegistro} className="space-y-4">
-                <h2 className="text-2xl font-bold text-slate-900">Crear cuenta</h2>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Nombre</label>
-                  <input
-                    type="text"
-                    value={nombreRegistro}
-                    onChange={(e) => setNombreRegistro(e.target.value)}
-                    placeholder="Tu nombre"
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Rol</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(["Administrador", "Trabajador"] as const).map((rol) => (
-                      <button
-                        key={rol}
-                        type="button"
-                        onClick={() => setRolRegistro(rol)}
-                        className={`rounded-md border px-3 py-2 text-xs font-medium ${
-                          rolRegistro === rol
-                            ? "border-[#0f4c81] bg-sky-50 text-[#0f4c81]"
-                            : "border-slate-300 bg-white text-slate-700"
-                        }`}
-                      >
-                        {rol}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Correo</label>
-                  <input
-                    type="email"
-                    value={correoRegistro}
-                    onChange={(e) => setCorreoRegistro(e.target.value)}
-                    placeholder="correo@ejemplo.cl"
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Contraseña
-                  </label>
-                  <input
-                    type="password"
-                    value={contrasenaRegistro}
-                    onChange={(e) => setContrasenaRegistro(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                    required
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full rounded-md bg-[#0f4c81] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#0c3d68]"
-                >
-                  Registrarme
-                </button>
-
-                <div className="text-center text-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError("");
-                      setPestanaAuth("login");
-                    }}
-                    className="font-medium text-[#0f4c81] hover:underline"
-                  >
-                    ¿Ya tienes cuenta? Inicia sesión
-                  </button>
-                </div>
-              </form>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setError("");
-                setMensajeOk("");
-                setEspacios([]);
-                setReservas([]);
-                setModoVista("visitante");
-              }}
-              className="w-full rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Ver disponibilidad como visitante
-            </button>
-          </div>
-        </section>
-      </main>
-    );
   }
 
   return (
-    <main className="min-h-screen bg-slate-100 p-6 text-slate-800">
-      <div className="mx-auto max-w-6xl space-y-8">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-white p-5 shadow-sm">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">True-Reserve</h1>
-            <p className="text-sm text-slate-500">
-              {usuario
-                ? `Sesión: ${usuario.nombre} · ${usuario.rol}`
-                : "Vista previa de visitante · Acceso limitado"}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {usuario ? (
-              <>
-                <button
-                  type="button"
-                  onClick={cerrarSesion}
-                  className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Cerrar sesión
-                </button>
-                <button
-                  type="button"
-                  onClick={cargarTodo}
-                  className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-                >
-                  Actualizar
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setError("");
-                  setMensajeOk("");
-                  setModoVista("entrada");
-                  setPestanaAuth("login");
-                }}
-                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Iniciar sesión
-              </button>
-            )}
-          </div>
-        </header>
-
-        {cargando && <p className="text-center text-slate-600">Cargando datos...</p>}
-
-        {error && (
-          <div className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-700">
-            {error}
-          </div>
-        )}
-
-        {mensajeOk && (
-          <div className="rounded-md border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-700">
-            {mensajeOk}
-          </div>
-        )}
-
-        {!usuario ? (
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-400">
-              Módulo de disponibilidad sin datos en vista de visitante
-            </div>
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-400">
-              Gestión de espacios disponible al iniciar sesión
-            </div>
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-400">
-              Registro de reservas disponible al iniciar sesión
-            </div>
-          </section>
-        ) : (
-          <>
-            <section className="space-y-4">
-              <h2 className="text-lg font-bold text-slate-900">Espacios</h2>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {espacios.map((espacio, idx) => {
-                  const idReal = obtenerIdEspacio(espacio) || idx;
-                  const disponible =
-                    (espacio.estado_disponibilidad || "disponible").toLowerCase() === "disponible";
-
-                  return (
-                    <div
-                      key={idReal}
-                      className="flex flex-col justify-between rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
-                    >
-                      <div>
-                        <div className="mb-2 flex items-center justify-between">
-                          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                            {espacio.tipo || "Espacio"}
-                          </span>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                              disponible
-                                ? "bg-emerald-100 text-emerald-700"
-                                : "bg-red-100 text-red-700"
-                            }`}
-                          >
-                            {disponible ? "Disponible" : "Ocupado"}
-                          </span>
-                        </div>
-                        <h3 className="text-lg font-semibold text-slate-900">
-                          {espacio.nombre_codigo}
-                        </h3>
-                        <p className="mt-1 text-sm text-slate-600">
-                          Capacidad: <strong>{espacio.capacidad} personas</strong>
-                        </p>
-                        {espacio.precio_referencia !== undefined && (
-                          <p className="mt-1 text-sm text-slate-600">
-                            Precio ref.: <strong>${espacio.precio_referencia}</strong>
-                          </p>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => alternarDisponibilidad(espacio)}
-                        className="mt-4 w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                      >
-                        Marcar como {disponible ? "Ocupado" : "Disponible"}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <form
-                onSubmit={crearEspacio}
-                className="space-y-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
-              >
-                <h3 className="text-base font-bold text-slate-900">Agregar nuevo espacio</h3>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">Código</label>
-                    <input
-                      type="text"
-                      value={nombreCodigo}
-                      onChange={(e) => setNombreCodigo(e.target.value)}
-                      placeholder="Ej: CAB-02"
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">Tipo</label>
-                    <select
-                      value={tipoEspacio}
-                      onChange={(e) => setTipoEspacio(e.target.value)}
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-                    >
-                      <option value="cabana">Cabaña</option>
-                      <option value="paseo">Paseo / Lancha</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      Capacidad
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={capacidadEspacio}
-                      onChange={(e) => setCapacidadEspacio(e.target.value)}
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      Precio ref.
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={precioRef}
-                      onChange={(e) => setPrecioRef(e.target.value)}
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      ID Negocio
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={idNegocio}
-                      onChange={(e) => setIdNegocio(e.target.value)}
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={enviandoEspacio}
-                  className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-                >
-                  {enviandoEspacio ? "Creando..." : "Guardar espacio"}
-                </button>
-              </form>
-            </section>
-
-            <section className="grid gap-6 lg:grid-cols-2">
-              <form
-                onSubmit={crearReserva}
-                className="space-y-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
-              >
-                <h2 className="text-lg font-bold text-slate-900">Nueva reserva</h2>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">Espacio</label>
-                    <select
-                      value={idEspacio}
-                      onChange={(e) => setIdEspacio(e.target.value)}
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-                      required
-                    >
-                      {espacios.map((esp, i) => {
-                        const val = obtenerIdEspacio(esp) || i + 1;
-                        return (
-                          <option key={val} value={val}>
-                            {esp.nombre_codigo} (ID {val})
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      ID Usuario (atiende)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={idUsuario}
-                      onChange={(e) => setIdUsuario(e.target.value)}
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      Nombre cliente
-                    </label>
-                    <input
-                      type="text"
-                      value={nombreCliente}
-                      onChange={(e) => setNombreCliente(e.target.value)}
-                      placeholder="Ej: Camila Rojas"
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      Teléfono cliente
-                    </label>
-                    <input
-                      type="text"
-                      value={telefonoCliente}
-                      onChange={(e) => setTelefonoCliente(e.target.value)}
-                      placeholder="Ej: +56 9 1234 5678"
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Cantidad de personas
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={cantidadPersonas}
-                    onChange={(e) => setCantidadPersonas(e.target.value)}
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                    required
-                  />
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      Check-in
-                    </label>
-                    <input
-                      type="date"
-                      value={checkin}
-                      onChange={(e) => setCheckin(e.target.value)}
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      Check-out
-                    </label>
-                    <input
-                      type="date"
-                      value={checkout}
-                      onChange={(e) => setCheckout(e.target.value)}
-                      className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={enviandoReserva}
-                  className="w-full rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-                >
-                  {enviandoReserva ? "Guardando..." : "Crear reserva"}
-                </button>
-              </form>
-
-              <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                <h2 className="text-lg font-bold text-slate-900">
-                  Reservas registradas ({reservas.length})
-                </h2>
-
-                {reservas.length === 0 ? (
-                  <p className="text-sm text-slate-500">Aún no hay reservas registradas.</p>
-                ) : (
-                  <div className="space-y-3">
-                    {reservas.map((r) => (
-                      <div
-                        key={r.id_reserva}
-                        className="rounded-md border border-slate-200 p-3 text-sm"
-                      >
-                        <div className="flex items-center justify-between">
-                          <strong>
-                            {r.nombre_cliente} — {r.espacio_codigo || `Espacio #${r.id_espacio}`}
-                          </strong>
-                          <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium uppercase">
-                            {r.estado_reserva}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-slate-600">
-                          Personas: {r.cantidad_personas} · Tel: {r.telefono_cliente}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          {r.fecha_estado_checkin} → {r.fecha_estado_checkout}
-                          {r.atendido_por ? ` · Atiende: ${r.atendido_por}` : ""}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </section>
-          </>
-        )}
+    <div className="mx-auto mt-8 max-w-sm rounded-lg bg-white p-6 shadow">
+      <h2 className="mb-4 text-xl font-semibold">Iniciar sesión</h2>
+      <form onSubmit={(e) => { e.preventDefault(); entrar(); }} className="space-y-3">
+        <input className={input} type="email" placeholder="Correo" value={correo} onChange={(e) => setCorreo(e.target.value)} />
+        <input className={input} type="password" placeholder="Contraseña" value={clave} onChange={(e) => setClave(e.target.value)} />
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <button disabled={cargando} className={`${boton} w-full bg-sky-700`}>{cargando ? "Ingresando…" : "Ingresar"}</button>
+      </form>
+      <div className="mt-5 border-t pt-4 text-sm">
+        <p className="mb-2 text-gray-500">Acceso rápido (demo):</p>
+        <div className="flex gap-2">
+          <button onClick={() => entrar("admin@truereserve.cl", "admin123")} className={`${boton} flex-1 bg-gray-700`}>Administrador</button>
+          <button onClick={() => entrar("trabajador@truereserve.cl", "trabajo123")} className={`${boton} flex-1 bg-gray-500`}>Trabajador</button>
+        </div>
+        <button onClick={onVisitante} className="mt-3 w-full text-sky-700 underline">Ver disponibilidad como visitante</button>
       </div>
-    </main>
+    </div>
+  );
+}
+
+/* ---------------- Vista pública ---------------- */
+function Visitante({ onVolver }: { onVolver: () => void }) {
+  const [espacios, setEspacios] = useState<Espacio[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => { api.espaciosPublicos().then(setEspacios).catch((e) => setError(e.message)); }, []);
+  return (
+    <>
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-xl font-semibold">Disponibilidad</h2>
+        <button onClick={onVolver} className="text-sm text-sky-700 underline">Volver al login</button>
+      </div>
+      {error && <p className="text-red-600">{error}</p>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {espacios.map((e) => <Tarjeta key={e.id_espacio} e={e} />)}
+      </div>
+    </>
+  );
+}
+
+/* ---------------- HU-02 Tarjeta verde/rojo ---------------- */
+function Tarjeta({ e, children, onClick }: { e: Espacio; children?: React.ReactNode; onClick?: () => void }) {
+  const libre = e.estado_disponibilidad === "Disponible";
+  return (
+    <div className={`rounded-lg border-2 p-4 ${libre ? "border-green-500 bg-green-50" : "border-red-500 bg-red-50"}`}>
+      <div onClick={onClick} className={onClick ? "cursor-pointer" : ""} title={onClick ? "Ver ficha" : undefined}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-bold">{e.nombre_codigo}</h3>
+          <span className={`rounded px-2 py-0.5 text-xs font-semibold text-white ${libre ? "bg-green-600" : "bg-red-600"}`}>
+            {e.estado_disponibilidad}
+          </span>
+        </div>
+        <p className="text-sm text-gray-600">{e.tipo === "Cabana" ? "Cabaña" : "Paseo en lancha"}</p>
+        <ul className="mt-2 text-sm">
+          <li>Capacidad: {e.capacidad} personas</li>
+          <li>Precio: {clp(e.precio_referencia)}</li>
+          {e.tipo === "Cabana" ? (
+            <li>Dormitorios: {e.cantidad_dormitorios}</li>
+          ) : (
+            <li>Duración: {e.duracion_viaje} · Salida: {e.horario_salida}</li>
+          )}
+        </ul>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/* ---------------- Tablero (HU-02 a HU-06) ---------------- */
+function Tablero() {
+  const [espacios, setEspacios] = useState<Espacio[]>([]);
+  const [error, setError] = useState("");
+  const [checkinDe, setCheckinDe] = useState<Espacio | null>(null);
+  const [fichaDe, setFichaDe] = useState<Espacio | null>(null);
+  const [mostrarNuevo, setMostrarNuevo] = useState(false);
+
+  const cargar = useCallback(async () => {
+    try {
+      setEspacios(await api.espacios());
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial de datos
+  useEffect(() => { cargar(); }, [cargar]);
+
+  async function accion(fn: () => Promise<unknown>) {
+    setError("");
+    try {
+      await fn();
+      await cargar();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  const libres = espacios.filter((e) => e.estado_disponibilidad === "Disponible").length;
+
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold">
+          Tablero <span className="text-sm font-normal text-gray-500">({libres} disponibles / {espacios.length - libres} ocupados)</span>
+        </h2>
+        <button onClick={() => setMostrarNuevo(!mostrarNuevo)} className={`${boton} bg-sky-700`}>
+          {mostrarNuevo ? "Cerrar" : "+ Nuevo espacio"}
+        </button>
+      </div>
+      {error && <p className="mb-3 rounded bg-red-100 p-2 text-sm text-red-700">{error}</p>}
+      {mostrarNuevo && <NuevoEspacioForm onCreado={() => { setMostrarNuevo(false); cargar(); }} />}
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {espacios.map((e) => (
+          <Tarjeta key={e.id_espacio} e={e} onClick={() => setFichaDe(e)}>
+            <div className="mt-3 flex gap-2">
+              {e.estado_disponibilidad === "Disponible" ? (
+                <button onClick={() => setCheckinDe(e)} className={`${boton} flex-1 bg-green-600`}>Check-in</button>
+              ) : (
+                <button onClick={() => accion(() => api.checkout(e.id_espacio))} className={`${boton} flex-1 bg-red-600`}>Check-out</button>
+              )}
+              <button
+                onClick={() => confirm(`¿Eliminar ${e.nombre_codigo}?`) && accion(() => api.eliminarEspacio(e.id_espacio))}
+                className="rounded border border-gray-400 px-3 py-2 text-sm"
+              >
+                Eliminar
+              </button>
+            </div>
+          </Tarjeta>
+        ))}
+      </div>
+
+      {checkinDe && (
+        <Modal titulo={`Check-in ${checkinDe.nombre_codigo}`} onCerrar={() => setCheckinDe(null)}>
+          <FormCliente
+            textoBoton="Confirmar check-in"
+            onGuardar={async (d) => { await api.checkin(checkinDe.id_espacio, d); setCheckinDe(null); cargar(); }}
+          />
+        </Modal>
+      )}
+      {fichaDe && <Ficha e={fichaDe} onCerrar={() => setFichaDe(null)} onGuardado={() => { setFichaDe(null); cargar(); }} />}
+    </>
+  );
+}
+
+/* ---------------- HU-03 / HU-05 formulario de cliente ---------------- */
+function FormCliente({ inicial, textoBoton, onGuardar }: { inicial?: DatosCliente; textoBoton: string; onGuardar: (d: DatosCliente) => Promise<void> }) {
+  const [nombre, setNombre] = useState(inicial?.nombre_cliente ?? "");
+  const [tel, setTel] = useState(inicial?.telefono_cliente ?? "");
+  const [personas, setPersonas] = useState(String(inicial?.cantidad_personas ?? ""));
+  const [error, setError] = useState("");
+
+  async function enviar(ev: React.FormEvent) {
+    ev.preventDefault();
+    setError("");
+    const n = Number(personas);
+    if (!nombre.trim() || !tel.trim() || !Number.isInteger(n) || n < 1) return setError("Completa todos los campos (personas ≥ 1)");
+    try {
+      await onGuardar({ nombre_cliente: nombre.trim(), telefono_cliente: tel.trim(), cantidad_personas: n });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <form onSubmit={enviar} className="space-y-3">
+      <input className={input} placeholder="Nombre del cliente" value={nombre} onChange={(e) => setNombre(e.target.value)} />
+      <input className={input} placeholder="Teléfono" value={tel} onChange={(e) => setTel(e.target.value)} />
+      <input className={input} type="number" min={1} placeholder="Cantidad de personas" value={personas} onChange={(e) => setPersonas(e.target.value)} />
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <button className={`${boton} w-full bg-sky-700`}>{textoBoton}</button>
+    </form>
+  );
+}
+
+/* ---------------- HU-05 Ficha ---------------- */
+function Ficha({ e, onCerrar, onGuardado }: { e: Espacio; onCerrar: () => void; onGuardado: () => void }) {
+  const r = e.reserva;
+  return (
+    <Modal titulo={`Ficha ${e.nombre_codigo}`} onCerrar={onCerrar}>
+      {!r ? (
+        <p className="text-sm text-gray-600">Este espacio aún no tiene reservas.</p>
+      ) : (
+        <>
+          <ul className="mb-4 space-y-1 text-sm">
+            <li><b>Estado reserva:</b> {r.estado_reserva}</li>
+            <li><b>Check-in:</b> {r.fecha_estado_checkin}</li>
+            <li><b>Check-out:</b> {r.fecha_estado_checkout || "—"}</li>
+            <li><b>Registrado por:</b> {r.registrado_por}</li>
+          </ul>
+          <FormCliente
+            inicial={r}
+            textoBoton="Guardar cambios"
+            onGuardar={async (d) => { await api.editarReserva(r.id_reserva, d); onGuardado(); }}
+          />
+        </>
+      )}
+    </Modal>
+  );
+}
+
+/* ---------------- HU-06 Nuevo espacio ---------------- */
+function NuevoEspacioForm({ onCreado }: { onCreado: () => void }) {
+  const [f, setF] = useState({ tipo: "Cabana", nombre_codigo: "", capacidad: "", precio_referencia: "", cantidad_dormitorios: "", duracion_viaje: "", horario_salida: "" });
+  const [error, setError] = useState("");
+  const set = (k: keyof typeof f) => (ev: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: ev.target.value });
+
+  async function enviar(ev: React.FormEvent) {
+    ev.preventDefault();
+    setError("");
+    const datos: NuevoEspacio = {
+      tipo: f.tipo as NuevoEspacio["tipo"],
+      nombre_codigo: f.nombre_codigo.trim(),
+      capacidad: Number(f.capacidad),
+      precio_referencia: Number(f.precio_referencia),
+      ...(f.tipo === "Cabana"
+        ? { cantidad_dormitorios: Number(f.cantidad_dormitorios) }
+        : { duracion_viaje: f.duracion_viaje.trim(), horario_salida: f.horario_salida }),
+    };
+    if (!datos.nombre_codigo || !(datos.capacidad > 0) || !(datos.precio_referencia > 0)) return setError("Completa los campos con valores válidos");
+    try {
+      await api.crearEspacio(datos);
+      onCreado();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <form onSubmit={enviar} className="mb-4 grid gap-2 rounded-lg bg-white p-4 shadow sm:grid-cols-3">
+      <select className={input} value={f.tipo} onChange={set("tipo")}>
+        <option value="Cabana">Cabaña</option>
+        <option value="Paseo">Paseo en lancha</option>
+      </select>
+      <input className={input} placeholder="Código (ej: CAB-04)" value={f.nombre_codigo} onChange={set("nombre_codigo")} />
+      <input className={input} type="number" min={1} placeholder="Capacidad" value={f.capacidad} onChange={set("capacidad")} />
+      <input className={input} type="number" min={1} placeholder="Precio referencia" value={f.precio_referencia} onChange={set("precio_referencia")} />
+      {f.tipo === "Cabana" ? (
+        <input className={input} type="number" min={1} placeholder="Dormitorios" value={f.cantidad_dormitorios} onChange={set("cantidad_dormitorios")} />
+      ) : (
+        <>
+          <input className={input} placeholder="Duración (ej: 1 h)" value={f.duracion_viaje} onChange={set("duracion_viaje")} />
+          <input className={input} type="time" value={f.horario_salida} onChange={set("horario_salida")} />
+        </>
+      )}
+      <button className={`${boton} bg-green-600`}>Agregar</button>
+      {error && <p className="text-sm text-red-600 sm:col-span-3">{error}</p>}
+    </form>
+  );
+}
+
+/* ---------------- HU-07 Trabajadores (solo Administrador) ---------------- */
+function Trabajadores({ yo }: { yo: Usuario }) {
+  const vacio = { nombre: "", rut: "", correo: "", rol: "Trabajador", contrasena: "" };
+  const [lista, setLista] = useState<Usuario[]>([]);
+  const [f, setF] = useState(vacio);
+  const [error, setError] = useState("");
+
+  const cargar = useCallback(() => api.usuarios().then(setLista).catch((e) => setError(e.message)), []);
+  useEffect(() => { cargar(); }, [cargar]);
+
+  async function accion(fn: () => Promise<unknown>) {
+    setError("");
+    try {
+      await fn();
+      await cargar();
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    }
+  }
+
+  async function crear(ev: React.FormEvent) {
+    ev.preventDefault();
+    if (!f.nombre.trim() || !f.rut.trim() || !f.correo.trim() || !f.contrasena) return setError("Completa todos los campos");
+    if (await accion(() => api.crearUsuario({ ...f, rol: f.rol as Usuario["rol"] }))) setF(vacio);
+  }
+
+  const set = (k: keyof typeof f) => (ev: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: ev.target.value });
+
+  return (
+    <>
+      <h2 className="mb-4 text-xl font-semibold">Trabajadores</h2>
+      {error && <p className="mb-3 rounded bg-red-100 p-2 text-sm text-red-700">{error}</p>}
+      <form onSubmit={crear} className="mb-4 grid gap-2 rounded-lg bg-white p-4 shadow sm:grid-cols-3">
+        <input className={input} placeholder="Nombre" value={f.nombre} onChange={set("nombre")} />
+        <input className={input} placeholder="RUT" value={f.rut} onChange={set("rut")} />
+        <input className={input} type="email" placeholder="Correo" value={f.correo} onChange={set("correo")} />
+        <select className={input} value={f.rol} onChange={set("rol")}>
+          <option>Trabajador</option>
+          <option>Administrador</option>
+        </select>
+        <input className={input} type="password" placeholder="Contraseña inicial (mín. 6)" value={f.contrasena} onChange={set("contrasena")} />
+        <button className={`${boton} bg-green-600`}>Crear</button>
+      </form>
+      <div className="overflow-x-auto rounded-lg bg-white shadow">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-gray-100">
+            <tr><th className="p-2">Nombre</th><th className="p-2">RUT</th><th className="p-2">Correo</th><th className="p-2">Rol</th><th className="p-2">Estado</th><th className="p-2"></th></tr>
+          </thead>
+          <tbody>
+            {lista.map((u) => {
+              const soyYo = u.id_usuario === yo.id_usuario;
+              return (
+                <tr key={u.id_usuario} className="border-t">
+                  <td className="p-2">{u.nombre}{soyYo && " (tú)"}</td>
+                  <td className="p-2">{u.rut}</td>
+                  <td className="p-2">{u.correo}</td>
+                  <td className="p-2">{u.rol}</td>
+                  <td className={`p-2 font-medium ${u.estado === "Activo" ? "text-green-700" : "text-gray-500"}`}>{u.estado}</td>
+                  <td className="flex gap-2 p-2">
+                    {!soyYo && (
+                      <>
+                        <button
+                          onClick={() => accion(() => api.estadoUsuario(u.id_usuario, u.estado === "Activo" ? "Inactivo" : "Activo"))}
+                          className="rounded border px-2 py-1"
+                        >
+                          {u.estado === "Activo" ? "Desactivar" : "Activar"}
+                        </button>
+                        <button
+                          onClick={() => confirm(`¿Quitar a ${u.nombre}?`) && accion(() => api.eliminarUsuario(u.id_usuario))}
+                          className="rounded border border-red-400 px-2 py-1 text-red-700"
+                        >
+                          Quitar
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/* ---------------- Modal simple ---------------- */
+function Modal({ titulo, onCerrar, children }: { titulo: string; onCerrar: () => void; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/40 p-4" onClick={onCerrar}>
+      <div className="w-full max-w-md rounded-lg bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-lg font-semibold">{titulo}</h3>
+          <button onClick={onCerrar} className="text-xl leading-none text-gray-500" aria-label="Cerrar">×</button>
+        </div>
+        {children}
+      </div>
+    </div>
   );
 }
