@@ -102,9 +102,9 @@ function Login({ onLogin, onVisitante, onRegistro }: { onLogin: (u: Usuario) => 
         <div className="flex gap-2">
           <button onClick={() => entrar("admin@truereserve.cl", "admin123")} className={`${boton} flex-1 bg-gray-700`}>Administrador</button>
           <button onClick={() => entrar("trabajador@truereserve.cl", "trabajo123")} className={`${boton} flex-1 bg-gray-500`}>Trabajador</button>
+          <button onClick={onVisitante} className={`${boton} flex-1 bg-teal-600`} title="Ver disponibilidad sin iniciar sesión">Visitante</button>
         </div>
         <button onClick={onRegistro} className="mt-3 w-full text-sky-700 underline">¿No tienes cuenta? Regístrate</button>
-        <button onClick={onVisitante} className="mt-1 w-full text-sky-700 underline">Ver disponibilidad como visitante</button>
       </div>
     </div>
   );
