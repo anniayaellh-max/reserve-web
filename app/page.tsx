@@ -273,16 +273,42 @@ function Registro({ onLogin, onVolver }: { onLogin: (u: Usuario) => void; onVolv
 }
 
 /* ---------------- Vista pública ---------------- */
+/* ---------------- Filtro por tipo: Cabañas / Paseos en lancha ---------------- */
+type FiltroTipo = "Todos" | "Cabana" | "Paseo";
+
+function SelectorTipo({ valor, onCambio }: { valor: FiltroTipo; onCambio: (v: FiltroTipo) => void }) {
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      <span className="font-medium">Mostrar:</span>
+      <select value={valor} onChange={(ev) => onCambio(ev.target.value as FiltroTipo)} className="rounded border border-gray-400 px-2 py-1">
+        <option value="Todos">Todos</option>
+        <option value="Cabana">Cabañas</option>
+        <option value="Paseo">Paseos en lancha</option>
+      </select>
+    </label>
+  );
+}
+
+function filtrarPorTipo(espacios: Espacio[], filtro: FiltroTipo) {
+  return filtro === "Todos" ? espacios : espacios.filter((e) => e.tipo === filtro);
+}
+
 function Visitante() {
   const [espacios, setEspacios] = useState<Espacio[]>([]);
   const [error, setError] = useState("");
+  const [filtro, setFiltro] = useState<FiltroTipo>("Todos");
   useEffect(() => { api.espaciosPublicos().then(setEspacios).catch((e) => setError(e.message)); }, []);
+  const visibles = filtrarPorTipo(espacios, filtro);
   return (
     <>
-      <h2 className="mb-4 text-xl font-semibold">Disponibilidad</h2>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold">Disponibilidad</h2>
+        <SelectorTipo valor={filtro} onCambio={setFiltro} />
+      </div>
       {error && <p className="text-red-600">{error}</p>}
+      {!error && espacios.length > 0 && visibles.length === 0 && <p className="text-sm text-gray-500">No hay espacios de este tipo.</p>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {espacios.map((e) => <Tarjeta key={e.id_espacio} e={e} />)}
+        {visibles.map((e) => <Tarjeta key={e.id_espacio} e={e} />)}
       </div>
     </>
   );
@@ -344,23 +370,29 @@ function Tablero({ esAdmin }: { esAdmin: boolean }) {
     }
   }
 
-  const libres = espacios.filter((e) => e.estado_disponibilidad === "Disponible").length;
+  const [filtro, setFiltro] = useState<FiltroTipo>("Todos");
+  const visibles = filtrarPorTipo(espacios, filtro);
+  const libres = visibles.filter((e) => e.estado_disponibilidad === "Disponible").length;
 
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-semibold">
-          Tablero <span className="text-sm font-normal text-gray-500">({libres} disponibles / {espacios.length - libres} ocupados)</span>
+          Tablero <span className="text-sm font-normal text-gray-500">({libres} disponibles / {visibles.length - libres} ocupados)</span>
         </h2>
-        <button onClick={() => setMostrarNuevo(!mostrarNuevo)} className={`${boton} bg-sky-700`}>
-          {mostrarNuevo ? "Cerrar" : "+ Nuevo espacio"}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <SelectorTipo valor={filtro} onCambio={setFiltro} />
+          <button onClick={() => setMostrarNuevo(!mostrarNuevo)} className={`${boton} bg-sky-700`}>
+            {mostrarNuevo ? "Cerrar" : "+ Nuevo espacio"}
+          </button>
+        </div>
       </div>
       {error && <p className="mb-3 rounded bg-red-100 p-2 text-sm text-red-700">{error}</p>}
       {mostrarNuevo && <NuevoEspacioForm onCreado={() => { setMostrarNuevo(false); cargar(); }} />}
 
+      {espacios.length > 0 && visibles.length === 0 && <p className="mb-3 text-sm text-gray-500">No hay espacios de este tipo.</p>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {espacios.map((e) => (
+        {visibles.map((e) => (
           <Tarjeta key={e.id_espacio} e={e} onClick={() => setFichaDe(e)}>
             <div className="mt-3 flex gap-2">
               {e.estado_disponibilidad === "Disponible" ? (
