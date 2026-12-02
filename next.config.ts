@@ -27,6 +27,14 @@ const nextConfig: NextConfig = {
   // que las páginas se generen en cada petición (no son compatibles con el
   // prerenderizado parcial, según la guía de CSP de Next.js).
   poweredByHeader: false,
+  // En producción (Render) el navegador solo habla con este sitio: /api/* se reenvía a la
+  // API Flask (BACKEND_URL). Así la cookie de sesión es del mismo sitio y no hace falta CORS.
+  async rewrites() {
+    const backend = process.env.BACKEND_URL;
+    return backend
+      ? [{ source: "/api/:path*", destination: `${backend.replace(/\/$/, "")}/api/:path*` }]
+      : [];
+  },
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders },

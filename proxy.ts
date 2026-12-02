@@ -46,6 +46,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Todas las rutas excepto archivos estáticos (esos reciben su CSP desde next.config.ts).
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Todas las rutas excepto archivos estáticos (reciben su CSP desde next.config.ts)
+  // y /api (se reenvía a la API Flask, que pone sus propias cabeceras).
+  matcher: ["/((?!api/|_next/static|_next/image|favicon.ico).*)"],
 };
