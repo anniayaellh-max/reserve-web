@@ -137,10 +137,8 @@ function semilla(): BD {
     id_espacio: id, nombre_codigo: codigo, tipo, capacidad: cap, precio_referencia: precio, estado_disponibilidad: "Disponible", ...extra,
   });
   return {
-    usuarios: [
-      { id_usuario: 1, nombre: "Camila Soto", rut: "18.456.789-2", correo: "admin@truereserve.cl", rol: "Administrador", estado: "Activo", contrasena: "admin123" },
-      { id_usuario: 2, nombre: "Diego Rojas", rut: "19.123.456-7", correo: "trabajador@truereserve.cl", rol: "Trabajador", estado: "Activo", contrasena: "trabajo123" },
-    ],
+    // Sin usuarios con contraseña fija: en modo demo la cuenta se crea con "Regístrate".
+    usuarios: [],
     espacios: [
       esp(1, "CAB-01", "Cabana", 4, 65000, { cantidad_dormitorios: 2 }),
       esp(2, "CAB-02", "Cabana", 6, 85000, { cantidad_dormitorios: 3 }),
