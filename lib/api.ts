@@ -80,8 +80,9 @@ export function validarRegistro(d: NuevoRegistro | NuevoTrabajadorRegistro): str
   return null;
 }
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
-export const MODO_DEMO = !API_URL;
+// "/" = la API está detrás de esta misma web (Vercel reenvía /api/* a BACKEND_URL).
+export const MODO_DEMO = !process.env.NEXT_PUBLIC_API_URL;
+const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
 
 // ---------------- Modo API (Flask) ----------------
 async function http<T>(ruta: string, metodo = "GET", cuerpo?: unknown): Promise<T> {

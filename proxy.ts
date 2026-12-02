@@ -8,10 +8,10 @@ const isDev = process.env.NODE_ENV === "development";
 
 // La app llama a la API Flask desde el navegador: su origen debe estar permitido.
 function origenApi(): string {
+  // Con "/" (API detrás de esta misma web) basta 'self'; solo se agregan orígenes http(s).
   try {
-    return process.env.NEXT_PUBLIC_API_URL
-      ? new URL(process.env.NEXT_PUBLIC_API_URL).origin
-      : "";
+    const url = new URL(process.env.NEXT_PUBLIC_API_URL ?? "");
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : "";
   } catch {
     return "";
   }
