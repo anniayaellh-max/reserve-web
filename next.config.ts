@@ -1,36 +1,9 @@
 import type { NextConfig } from "next";
 
-// Cabeceras de seguridad (hallazgos de OWASP ZAP: falta CSP, anti-clickjacking, etc.).
-const isDev = process.env.NODE_ENV === "development";
-
-// La app llama a la API Flask desde el navegador: su origen debe estar permitido en connect-src.
-const apiOrigin = (() => {
-  try {
-    return process.env.NEXT_PUBLIC_API_URL
-      ? new URL(process.env.NEXT_PUBLIC_API_URL).origin
-      : "";
-  } catch {
-    return "";
-  }
-})();
-
-const cspHeader = `
-  default-src 'self';
-  script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""};
-  style-src 'self' 'unsafe-inline';
-  img-src 'self' blob: data:;
-  font-src 'self';
-  connect-src 'self'${apiOrigin ? ` ${apiOrigin}` : ""}${isDev ? " ws: wss:" : ""};
-  object-src 'none';
-  base-uri 'self';
-  form-action 'self';
-  frame-ancestors 'none';
-`
-  .replace(/\s{2,}/g, " ")
-  .trim();
-
+// Cabeceras de seguridad (hallazgos de OWASP ZAP: CSP, anti-clickjacking, etc.).
+// La CSP de las páginas se genera en proxy.ts (con un nonce distinto por petición).
+// Aquí van las cabeceras comunes a todas las respuestas.
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: cspHeader },
   // Anti-clickjacking para navegadores antiguos que no entienden frame-ancestors.
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -41,16 +14,35 @@ const securityHeaders = [
   },
 ];
 
+// Archivos estáticos (JS, CSS, imágenes, fuentes): no los cubre proxy.ts,
+// así que reciben una CSP mínima que no permite nada extra ni ser embebidos.
+const cspEstaticos = "default-src 'none'; frame-ancestors 'none'";
+
 const nextConfig: NextConfig = {
   /* config options here */
   experimental: {
     agentFeedback: true,
   },
-  cacheComponents: true,
-  partialPrefetching: true,
+  // cacheComponents / partialPrefetching se desactivan: la CSP con nonce exige
+  // que las páginas se generen en cada petición (no son compatibles con el
+  // prerenderizado parcial, según la guía de CSP de Next.js).
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/(.*)", headers: securityHeaders }];
+    return [
+      { source: "/(.*)", headers: securityHeaders },
+      {
+        source: "/_next/static/(.*)",
+        headers: [{ key: "Content-Security-Policy", value: cspEstaticos }],
+      },
+      {
+        source: "/_next/image(.*)",
+        headers: [{ key: "Content-Security-Policy", value: cspEstaticos }],
+      },
+      {
+        source: "/favicon.ico",
+        headers: [{ key: "Content-Security-Policy", value: cspEstaticos }],
+      },
+    ];
   },
   turbopack: {
     rules: {
